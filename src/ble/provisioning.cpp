@@ -33,7 +33,7 @@ class BLEServerCB : public BLEServerCallbacks {
         BLEProvisioning::connected_ = false;
         BLEProvisioning::authenticated_ = false;
         BLEProvisioning::authStartTime_ = 0;
-        Serial.println("[BLE] Client disconnected - Session Relieved (Resetting)");
+        Serial.println("[BLE] Client disconnected");
         if (BLEProvisioning::onDisconnect_) BLEProvisioning::onDisconnect_();
         BLEProvisioning::regeneratePasskey();
         BLEDevice::startAdvertising();
