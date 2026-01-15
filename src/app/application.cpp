@@ -14,6 +14,7 @@ AppState Application::currentState_ = AppState::BOOT;
 SessionConfig Application::sessionConfig_ = {};
 char Application::cameraIp_[16] = "";
 uint32_t Application::blePasskey_ = 0;
+bool Application::sessionActive_ = false;
 
 static RingBuffer<AUDIO_RING_BUFFER_SIZE> audioBuffer;
 
@@ -142,13 +143,15 @@ void Application::run() {
         lastUiUpdate = millis();
     }
 
-    static unsigned long lastHeartbeat = 0;
-    if (currentState_ == AppState::STREAMING && millis() - lastHeartbeat > 2000) {
-        ESPNowProtocol::broadcastSessionStart(
-            sessionConfig_.ssid, sessionConfig_.password,
-            sessionConfig_.roomId, sessionConfig_.captureDelay,
-            sessionConfig_.backendIp);
-        lastHeartbeat = millis();
+    // No heartbeat in loop. ESP-NOW is disabled in STREAMING state.
+    
+    // Periodic Relief (STOP) Broadcast in Idle State
+    // "Beats" every 5 seconds to ensure any zombie cameras are evicted
+    static unsigned long lastRelief = 0;
+    if (currentState_ == AppState::BLE_ADVERTISING && millis() - lastRelief > 5000) {
+        Serial.println("[APP] Sending Periodic Relief...");
+        ESPNowProtocol::broadcastSessionStop(); 
+        lastRelief = millis();
     }
 }
 
@@ -156,6 +159,52 @@ void Application::postEvent(const AppEvent& event) {
     if (eventQueue_) {
         xQueueSend(eventQueue_, &event, 0);
     }
+}
+
+#include <esp_wifi.h> // For promiscuous hack
+
+void Application::switchEspNowToWifi() {
+    Serial.println("[APP] Soft Switch: ESP-NOW -> WiFi");
+
+    // 1. De-init ESP-NOW Protocol explicitly
+    if (esp_now_deinit() != ESP_OK) {
+        Serial.println("[ERROR] ESP-NOW deinit failed");
+    }
+
+    // 2. Set WiFi to Station Mode (Critical for BLE)
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(true); // REQUIRED for BLE Coexistence (allocates radio time)
+
+    // 3. Connect to AP
+    WiFi.begin(sessionConfig_.ssid, sessionConfig_.password);
+}
+
+void Application::switchWifiToEspNow() {
+    Serial.println("[APP] Switching Back: WiFi -> ESP-NOW");
+
+    // 0. Ensure WiFi is ON (Crucial for first boot / ESP-NOW)
+    WiFi.mode(WIFI_STA);
+    
+    // 1. Disconnect WiFi (False = Keep Radio ON for BLE)
+    WiFi.disconnect(false);
+    delay(100);
+
+    // 2. Clear previous ESP-NOW state (Fixes "Exist" error in Init)
+    esp_now_deinit();
+
+    // 3. Re-Init & Add Broadcast Peer via Protocol Class
+    // This handles esp_now_init() inside
+    if (!ESPNowProtocol::init(nullptr)) {
+        Serial.println("[ERROR] ESP-NOW init failed in switch");
+        return;
+    }
+
+    // 4. Force Channel Switch (Promiscuous Mode Hack)
+    esp_wifi_set_promiscuous(true);
+    esp_wifi_set_channel(1, WIFI_SECOND_CHAN_NONE);
+    esp_wifi_set_promiscuous(false);
+    
+    Serial.println("[APP] Switch Back Complete");
 }
 
 void Application::handleEvent(const AppEvent& event) {
@@ -184,6 +233,26 @@ void Application::handleEvent(const AppEvent& event) {
         case EventType::BLE_SESSION_RECEIVED:
             if (currentState_ == AppState::BLE_AUTHENTICATED || currentState_ == AppState::BLE_ADVERTISING) {
                 memcpy(&sessionConfig_, &event.data.session, sizeof(SessionConfig));
+                sessionActive_ = true; // Mark session as active
+                
+                // 1. Init ESP-NOW for handshake
+                ESPNowProtocol::init(nullptr);
+                
+                // 2. Broadcast Session Start (Reliable)
+                if (ESPNowProtocol::broadcastSessionStart(
+                        sessionConfig_.ssid, sessionConfig_.password,
+                        sessionConfig_.roomId, sessionConfig_.captureDelay,
+                        sessionConfig_.backendIp)) {
+                    Serial.println("[APP] Session Handshake OK");
+                } else {
+                    Serial.println("[APP] Session Handshake FAILED (No ACK)");
+                    // Continue anyway? Or fail? User didn't specify error path.
+                    // Assuming proceed to WiFi as fallback.
+                }
+
+                // 3. Soft Switch to WiFi
+                switchEspNowToWifi();
+                
                 transitionTo(AppState::WIFI_CONNECTING);
             }
             break;
@@ -245,17 +314,24 @@ void Application::onEnterState(AppState state) {
             WebSocketClient::disconnect();
             delay(100); // Allow WS close frame to be sent
             
-            WiFiManager::disconnect(); // STRICT RESET: Drop WiFi to clear LwIP stack
-            delay(200); // Give time for LwIP to tear down
+            WiFiManager::disconnect(); 
+            
+            // Radio State: Ensure we are in STA mode and on ESP-NOW channel
+            switchWifiToEspNow(); 
+
+            // TEARDOWN HANDSHAKE: Only if we had an active session
+            if (sessionActive_) {
+                ESPNowProtocol::broadcastSessionStop(); // Reliable STOP
+                sessionActive_ = false; // Reset flag
+            }
             
             BLEProvisioning::init(onBleConnect, onBleDisconnect, 
                                   onBleAuthSuccess, onBleAuthFailed, onBleSession);
             break;
 
         case AppState::WIFI_CONNECTING:
-            // Don't deinit BLE yet, wait for IP assignment to notify frontend
-            delay(200);
-            WiFiManager::connect(sessionConfig_.ssid, sessionConfig_.password);
+            // WiFi.begin already called in switchEspNowToWifi
+            // Just wait for connection event
             break;
 
         case AppState::WIFI_CONNECTED:
@@ -266,10 +342,8 @@ void Application::onEnterState(AppState state) {
                 // Give time for notification to propagate
                 delay(100);
                 
-                // BLEProvisioning::deinit(); // DO NOT deinit BLE as per user request
-                
                 WiFiManager::enableHighPerformance();
-                ESPNowProtocol::init(onCameraStatus);
+                // ESPNowProtocol::init(onCameraStatus); // REMOVED: Soft Switch disables ESP-NOW here.
                 transitionTo(AppState::WS_CONNECTING);
             }
             break;
@@ -282,10 +356,8 @@ void Application::onEnterState(AppState state) {
             AudioStreamer::resetSession();
             Microphone::start();
             AudioStreamer::start();
-            ESPNowProtocol::broadcastSessionStart(
-                sessionConfig_.ssid, sessionConfig_.password,
-                sessionConfig_.roomId, sessionConfig_.captureDelay,
-                sessionConfig_.backendIp);
+            // REMOVED: Heartbeat broadcast via ESP-NOW. We use WiFi only now.
+            // ESPNowProtocol::broadcastSessionStart(...) 
             break;
 
         default:
@@ -296,7 +368,7 @@ void Application::onEnterState(AppState state) {
 void Application::onExitState(AppState state) {
     switch (state) {
         case AppState::STREAMING:
-            // Minor cleanup, but primary cleanup is in BLE_ADVERTISING entry
+            // Minor cleanup
             Microphone::stop();
             AudioStreamer::stop();
             break;

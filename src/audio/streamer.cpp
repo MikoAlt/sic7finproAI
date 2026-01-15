@@ -13,7 +13,8 @@ bool AudioStreamer::init(RingBuffer<AUDIO_RING_BUFFER_SIZE>* buffer, SendCallbac
     ringBuffer_ = buffer;
     sendCallback_ = sendFn;
 
-    xTaskCreatePinnedToCore(streamTask, "AudioStream", 4096, NULL, 4, &taskHandle_, 0);
+    // Increase priority to 10 to ensure audio drain keeps up with I2S
+    xTaskCreatePinnedToCore(streamTask, "AudioStream", 4096, NULL, 10, &taskHandle_, 0);
     
     Serial.println("[STREAMER] Initialized");
     return true;
@@ -26,6 +27,7 @@ void AudioStreamer::streamTask(void* param) {
         if (running_ && ringBuffer_ && sendCallback_) {
             size_t available = ringBuffer_->available();
 
+            // Burst Drain: Process as many chunks as possible without yielding
             if (available >= AUDIO_CHUNK_SIZE) {
                 size_t bytesRead = ringBuffer_->read(packetBuffer + AUDIO_HEADER_SIZE, AUDIO_CHUNK_SIZE);
 
@@ -48,14 +50,16 @@ void AudioStreamer::streamTask(void* param) {
                     }
 
                     seqNum_++;
+                    // NO YIELD here - loop back immediately to check for more data!
                 }
             } else {
+                // Not enough data for a chunk, allow other tasks to run
                 vTaskDelay(pdMS_TO_TICKS(5));
             }
         } else {
             vTaskDelay(pdMS_TO_TICKS(50));
         }
-        taskYIELD();
+        // NO unconditional taskYIELD() at the bottom
     }
 }
 

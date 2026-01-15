@@ -21,12 +21,15 @@ private:
     static void transitionTo(AppState newState);
     static void onEnterState(AppState state);
     static void onExitState(AppState state);
+    static void switchEspNowToWifi();
+    static void switchWifiToEspNow();
 
     static QueueHandle_t eventQueue_;
     static AppState currentState_;
     static SessionConfig sessionConfig_;
     static char cameraIp_[16];
     static uint32_t blePasskey_;
+    static bool sessionActive_;
 };
 
 #endif
