@@ -104,6 +104,24 @@ void BLEProvisioning::init(EventCallback onConnect, EventCallback onDisconnect,
     onAuthFailed_ = onAuthFailed;
     onSession_ = onSession;
 
+    // Reset internal state
+    connected_ = false;
+    authenticated_ = false;
+    authStartTime_ = 0;
+
+    // If already initialized, just ensure we are advertising and have a new passkey
+    if (pServer != nullptr) {
+        Serial.println("[BLE] Already initialized, resetting state...");
+        
+        // If we are connected, force disconnect? 
+        // No, let the state machine handle that. 
+        // But if we are called here, we assume we want to be in advertising mode.
+        
+        regeneratePasskey(); // Ensure we have a fresh key
+        BLEDevice::startAdvertising();
+        return;
+    }
+
     regeneratePasskey();
 
     BLEDevice::init(DEVICE_NAME);

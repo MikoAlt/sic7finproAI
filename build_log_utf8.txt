@@ -1,0 +1,42 @@
+﻿Processing esp32doit-devkit-v1 (platform: espressif32; board: esp32doit-devkit-v1; framework: arduino)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/esp32doit-devkit-v1.html
+PLATFORM: Espressif 32 (6.12.0) > DOIT ESP32 DEVKIT V1
+HARDWARE: ESP32 240MHz, 320KB RAM, 4MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-arduinoespressif32 @ 3.20017.241212+sha.dcc1105b 
+ - tool-esptoolpy @ 2.40900.250804 (4.9.0) 
+ - toolchain-xtensa-esp32 @ 8.4.0+2021r2-patch5
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 39 compatible libraries
+Scanning dependencies...
+Dependency Graph
+|-- Adafruit GFX Library @ 1.12.4
+|-- Adafruit SSD1306 @ 2.5.16
+|-- WebSockets @ 2.7.3
+|-- WiFi @ 2.0.0
+|-- ESP32 BLE Arduino @ 2.0.0
+|-- Wire @ 2.0.0
+Building in release mode
+Compiling .pio\build\esp32doit-devkit-v1\src\net\espnow.cpp.o
+C:\Users\mikol\.platformio\penv\Scripts\pio.exe : src/net/espnow.cpp: In static member function 'static bool 
+ESPNowProtocol::init(ESPNowProtocol::StatusCallback)':
+At line:1 char:1
++ C:\Users\mikol\.platformio\penv\Scripts\pio.exe run > build_log.txt 2 ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (src/net/espnow....atusCallback)'::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+src/net/espnow.cpp:27:16: error: 'ESP_ERR_ESPNOW_ALREADY_INITIALIZED' was not declared in this scope
+     if (err == ESP_ERR_ESPNOW_ALREADY_INITIALIZED) {
+                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/net/espnow.cpp:27:16: note: suggested alternative: 'ESP_ERR_ESP_NETIF_INIT_FAILED'
+     if (err == ESP_ERR_ESPNOW_ALREADY_INITIALIZED) {
+                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                ESP_ERR_ESP_NETIF_INIT_FAILED
+Compiling .pio\build\esp32doit-devkit-v1\libd9b\WiFi\WiFiClient.cpp.o
+*** [.pio\build\esp32doit-devkit-v1\src\net\espnow.cpp.o] Error 1
+========================== [FAILED] Took 6.47 seconds ==========================

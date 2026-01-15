@@ -170,7 +170,7 @@ void Application::handleEvent(const AppEvent& event) {
             break;
 
         case EventType::BLE_CLIENT_DISCONNECTED:
-            if (currentState_ >= AppState::BLE_CONNECTED && currentState_ < AppState::WIFI_CONNECTING) {
+            if (currentState_ >= AppState::BLE_CONNECTED) {
                 transitionTo(AppState::BLE_ADVERTISING);
             }
             break;
@@ -236,6 +236,18 @@ void Application::transitionTo(AppState newState) {
 void Application::onEnterState(AppState state) {
     switch (state) {
         case AppState::BLE_ADVERTISING:
+            // Ensure everything is stopped before starting a new pairing session
+            // CRITICAL: Stop data producers FIRST to prevent writing to closed sockets
+            Microphone::stop();
+            AudioStreamer::stop();
+            delay(50); // Give streamer task a moment to finish current loop
+            
+            WebSocketClient::disconnect();
+            delay(100); // Allow WS close frame to be sent
+            
+            WiFiManager::disconnect(); // STRICT RESET: Drop WiFi to clear LwIP stack
+            delay(200); // Give time for LwIP to tear down
+            
             BLEProvisioning::init(onBleConnect, onBleDisconnect, 
                                   onBleAuthSuccess, onBleAuthFailed, onBleSession);
             break;
@@ -284,6 +296,7 @@ void Application::onEnterState(AppState state) {
 void Application::onExitState(AppState state) {
     switch (state) {
         case AppState::STREAMING:
+            // Minor cleanup, but primary cleanup is in BLE_ADVERTISING entry
             Microphone::stop();
             AudioStreamer::stop();
             break;
