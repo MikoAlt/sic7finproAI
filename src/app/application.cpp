@@ -252,11 +252,10 @@ void Application::onEnterState(AppState state) {
                 Serial.printf("[APP] Sending Status IP: %s\n", ip.c_str());
                 BLEProvisioning::sendStatus(ip.c_str());
                 // Give time for notification to propagate
-                delay(1000);
+                delay(100);
                 
-                BLEProvisioning::deinit();
-                delay(200);
-
+                // BLEProvisioning::deinit(); // DO NOT deinit BLE as per user request
+                
                 WiFiManager::enableHighPerformance();
                 ESPNowProtocol::init(onCameraStatus);
                 transitionTo(AppState::WS_CONNECTING);

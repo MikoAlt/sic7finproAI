@@ -14,12 +14,11 @@ void WiFiManager::init(EventCallback onConnected, EventCallback onDisconnected) 
 void WiFiManager::connect(const char* ssid, const char* password) {
     Serial.printf("[WIFI] Connecting to %s\n", ssid);
 
-    if (WiFi.status() == WL_CONNECTED) {
-        WiFi.disconnect();
-    }
+    // Safer transition: Ensure STA mode first, then disconnect old session
+    WiFi.mode(WIFI_STA);
+    WiFi.disconnect(); 
     delay(100);
 
-    WiFi.mode(WIFI_STA);
     WiFi.begin(ssid, password);
     WiFi.setSleep(true);
 }
@@ -30,8 +29,11 @@ void WiFiManager::disconnect() {
 }
 
 void WiFiManager::enableHighPerformance() {
-    WiFi.setSleep(false);
-    Serial.println("[WIFI] High-performance mode enabled");
+    // CRITICAL: We cannot disable modem sleep if BLE is active.
+    // Doing so causes an immediate crash in the ESP32 WiFi/BLE coexistence layer.
+    // For now, we will keep sleep enabled if we want to keep BLE alive.
+    WiFi.setSleep(true); 
+    Serial.println("[WIFI] High-performance restricted (Modem Sleep REQUIRED for BLE)");
 }
 
 void WiFiManager::enablePowerSave() {

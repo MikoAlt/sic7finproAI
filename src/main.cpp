@@ -6,8 +6,8 @@
 void setup() {
     Serial.begin(115200);
     delay(1000);
-    WiFi.disconnect(true, true);
-    delay(500);
+    // Remove aggressive WiFi disconnect to preventing radio state issues
+    // WiFi.disconnect(true, true);
     
     Application::init();
 }

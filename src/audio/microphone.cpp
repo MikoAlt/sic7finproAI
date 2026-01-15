@@ -11,8 +11,42 @@ static int16_t outBuffer[AUDIO_CHUNK_SIZE];     // Mono output
 bool Microphone::init(RingBuffer<AUDIO_RING_BUFFER_SIZE>* buffer) {
     if (!buffer) return false;
     ringBuffer_ = buffer;
-    // Defer hardware init to start() to save memory
-    Serial.println("[MIC] Initialized (Deferred Hardware Setup)");
+
+    i2s_config_t config = {
+        .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX),
+        .sample_rate = AUDIO_SAMPLE_RATE, 
+        .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT,
+        .channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT, 
+        .communication_format = I2S_COMM_FORMAT_STAND_I2S,
+        .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
+        .dma_buf_count = AUDIO_DMA_BUF_COUNT,
+        .dma_buf_len = AUDIO_DMA_BUF_LEN,
+        .use_apll = true, 
+        .tx_desc_auto_clear = false,
+        .fixed_mclk = 0
+    };
+
+    i2s_pin_config_t pins = {
+        .bck_io_num = I2S_SCK,
+        .ws_io_num = I2S_WS,
+        .data_out_num = -1,
+        .data_in_num = I2S_SD
+    };
+
+    if (i2s_driver_install(I2S_NUM_0, &config, 0, NULL) != ESP_OK) {
+        Serial.println("[MIC] Driver install failed");
+        return false;
+    }
+
+    if (i2s_set_pin(I2S_NUM_0, &pins) != ESP_OK) {
+        Serial.println("[MIC] Pin config failed");
+        return false;
+    }
+
+    // Stop immediately so we don't consume power or buffer until start()
+    i2s_stop(I2S_NUM_0);
+
+    Serial.println("[MIC] Initialized (DMA Allocated)");
     return true;
 }
 
@@ -94,41 +128,12 @@ void Microphone::captureTask(void* param) {
 void Microphone::start() {
     if (running_) return;
 
-    i2s_config_t config = {
-        .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX),
-        .sample_rate = AUDIO_SAMPLE_RATE, 
-        .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT,
-        .channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT, 
-        .communication_format = I2S_COMM_FORMAT_STAND_I2S,
-        .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
-        .dma_buf_count = AUDIO_DMA_BUF_COUNT,
-        .dma_buf_len = AUDIO_DMA_BUF_LEN,
-        .use_apll = true, 
-        .tx_desc_auto_clear = false,
-        .fixed_mclk = 0
-    };
-
-    i2s_pin_config_t pins = {
-        .bck_io_num = I2S_SCK,
-        .ws_io_num = I2S_WS,
-        .data_out_num = -1,
-        .data_in_num = I2S_SD
-    };
-
-    if (i2s_driver_install(I2S_NUM_0, &config, 0, NULL) != ESP_OK) {
-        Serial.println("[MIC] Driver install failed");
-        return;
-    }
-
-    if (i2s_set_pin(I2S_NUM_0, &pins) != ESP_OK) {
-        Serial.println("[MIC] Pin config failed");
-        return;
-    }
-
+    i2s_start(I2S_NUM_0);
+    
     running_ = true;
     xTaskCreatePinnedToCore(captureTask, "MicCapture", 8192, NULL, 5, &taskHandle_, 1);
     
-    Serial.println("[MIC] Started (Hardware Allocated)");
+    Serial.println("[MIC] Started (Resumed)");
 }
 
 void Microphone::stop() {
@@ -139,8 +144,8 @@ void Microphone::stop() {
     delay(100);
     taskHandle_ = nullptr;
 
-    i2s_driver_uninstall(I2S_NUM_0);
-    Serial.println("[MIC] Stopped (Hardware Freed)");
+    i2s_stop(I2S_NUM_0);
+    Serial.println("[MIC] Stopped (Paused)");
 }
 
 bool Microphone::isRunning() {
