@@ -7,8 +7,8 @@
 #define I2S_SD  23
 
 // OLED Display (Preserved)
-#define OLED_SDA 21
-#define OLED_SCL 22
+#define OLED_SDA 5
+#define OLED_SCL 17
 
 // System Settings
 #define DEVICE_NAME "SIC7_MASTER_MIC"

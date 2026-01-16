@@ -96,6 +96,9 @@ void Microphone::captureTask(void* param) {
                     last_x = current_x;
                     last_y = current_y;
 
+                    // Apply +30dB Gain (10^(30/20) = 31.6x)
+                    current_y *= 31.6228f;
+
                     // Clip to int16 range
                     if (current_y > 32767) current_y = 32767;
                     if (current_y < -32768) current_y = -32768;

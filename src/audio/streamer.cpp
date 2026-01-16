@@ -16,12 +16,12 @@ bool AudioStreamer::init(RingBuffer<AUDIO_RING_BUFFER_SIZE>* buffer, SendCallbac
     // Increase priority to 10 to ensure audio drain keeps up with I2S
     xTaskCreatePinnedToCore(streamTask, "AudioStream", 4096, NULL, 10, &taskHandle_, 0);
     
-    Serial.println("[STREAMER] Initialized");
+    // Serial.println("[STREAMER] Initialized");
     return true;
 }
 
 void AudioStreamer::streamTask(void* param) {
-    Serial.printf("[STREAMER] Task started on Core %d\n", xPortGetCoreID());
+    // Serial.printf("[STREAMER] Task started on Core %d\n", xPortGetCoreID());
 
     while (true) {
         if (running_ && ringBuffer_ && sendCallback_) {
@@ -41,13 +41,20 @@ void AudioStreamer::streamTask(void* param) {
                     packetBuffer[4] = (timestamp >> 8) & 0xFF;
                     packetBuffer[5] = timestamp & 0xFF;
 
-                    bool sent = sendCallback_(packetBuffer, AUDIO_HEADER_SIZE + bytesRead);
-
-                    static uint32_t count = 0;
-                    if (count++ % 100 == 0) {
-                        Serial.printf("[STREAMER] seq=%u ts=%lu len=%u %s\n", 
-                                      seqNum_, timestamp, bytesRead, sent ? "OK" : "FAIL");
+                    // Only send if callback allows (which should check connection)
+                    if (sendCallback_) {
+                         bool sent = sendCallback_(packetBuffer, AUDIO_HEADER_SIZE + bytesRead);
+                         if (!sent) {
+                             // If send failed (e.g. not connected), yield to let network stack recover
+                             vTaskDelay(pdMS_TO_TICKS(10));
+                         }
                     }
+
+                    // static uint32_t count = 0;
+                    // if (count++ % 100 == 0) {
+                    //     Serial.printf("[STREAMER] seq=%u ts=%lu len=%u %s\n", 
+                    //                   seqNum_, timestamp, bytesRead, sent ? "OK" : "FAIL");
+                    // }
 
                     seqNum_++;
                     // NO YIELD here - loop back immediately to check for more data!
@@ -67,21 +74,21 @@ void AudioStreamer::start() {
     if (!running_) {
         resetSession();
         running_ = true;
-        Serial.println("[STREAMER] Started");
+        // Serial.println("[STREAMER] Started");
     }
 }
 
 void AudioStreamer::stop() {
     if (running_) {
         running_ = false;
-        Serial.println("[STREAMER] Stopped");
+        // Serial.println("[STREAMER] Stopped");
     }
 }
 
 void AudioStreamer::resetSession() {
     seqNum_ = 0;
     sessionStart_ = millis();
-    Serial.println("[STREAMER] Session reset");
+    // Serial.println("[STREAMER] Session reset");
 }
 
 bool AudioStreamer::isRunning() {

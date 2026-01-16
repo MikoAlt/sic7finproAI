@@ -43,9 +43,9 @@ void WebSocketClient::connect(const char* host, int port, const char* roomId, bo
     Serial.printf("[WS] Connecting to %s://%s:%d\n", ssl ? "wss" : "ws", host, port);
 
     if (ssl) {
-        ws_.beginSSL(host, port, "/ws");
+        ws_.beginSSL(host, port, "/ws/audio");
     } else {
-        ws_.begin(host, port, "/ws");
+        ws_.begin(host, port, "/ws/audio");
     }
 
     ws_.onEvent(onEvent);
