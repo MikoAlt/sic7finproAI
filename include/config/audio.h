@@ -5,8 +5,8 @@
 #define AUDIO_BITS_PER_SAMPLE   16
 #define AUDIO_CHANNELS          1
 
-#define AUDIO_CHUNK_SIZE        1024
-#define AUDIO_RING_BUFFER_SIZE  8192
+#define AUDIO_CHUNK_SIZE        4096
+#define AUDIO_RING_BUFFER_SIZE  49152
 #define AUDIO_HEADER_SIZE       6
 
 #define AUDIO_DMA_BUF_COUNT     2

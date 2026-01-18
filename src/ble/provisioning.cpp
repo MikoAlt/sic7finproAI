@@ -1,4 +1,5 @@
 #include "ble/provisioning.h"
+#include <vector>
 
 #define SERVICE_UUID        "4fafc201-1fb5-459e-8fcc-c5c9c331914b"
 #define CHAR_AUTH_UUID      "a1b2c3d4-1234-5678-9abc-def012345678"
@@ -16,11 +17,11 @@ BLEProvisioning::EventCallback BLEProvisioning::onAuthSuccess_ = nullptr;
 BLEProvisioning::EventCallback BLEProvisioning::onAuthFailed_ = nullptr;
 BLEProvisioning::SessionCallback BLEProvisioning::onSession_ = nullptr;
 
-static BLEServer* pServer = nullptr;
-static BLECharacteristic* pStatusChar = nullptr;
+static NimBLEServer* pServer = nullptr;
+static NimBLECharacteristic* pStatusChar = nullptr;
 
-class BLEServerCB : public BLEServerCallbacks {
-    void onConnect(BLEServer* server) override {
+class BLEServerCB : public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer* server) override {
         BLEProvisioning::connected_ = true;
         BLEProvisioning::authenticated_ = false;
         BLEProvisioning::authStartTime_ = millis();
@@ -28,7 +29,7 @@ class BLEServerCB : public BLEServerCallbacks {
         if (BLEProvisioning::onConnect_) BLEProvisioning::onConnect_();
     }
 
-    void onDisconnect(BLEServer* server) override {
+    void onDisconnect(NimBLEServer* server) override {
         bool wasAuth = BLEProvisioning::authenticated_;
         BLEProvisioning::connected_ = false;
         BLEProvisioning::authenticated_ = false;
@@ -36,12 +37,12 @@ class BLEServerCB : public BLEServerCallbacks {
         Serial.println("[BLE] Client disconnected");
         if (BLEProvisioning::onDisconnect_) BLEProvisioning::onDisconnect_();
         BLEProvisioning::regeneratePasskey();
-        BLEDevice::startAdvertising();
+        NimBLEDevice::getAdvertising()->start();
     }
 };
 
-class AuthCharCB : public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic* pChar) override {
+class AuthCharCB : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar) override {
         if (BLEProvisioning::authenticated_) return;
 
         std::string val = pChar->getValue();
@@ -57,15 +58,18 @@ class AuthCharCB : public BLECharacteristicCallbacks {
                 Serial.println("[BLE] Auth FAILED");
                 if (BLEProvisioning::onAuthFailed_) BLEProvisioning::onAuthFailed_();
                 if (pServer && BLEProvisioning::connected_) {
-                    pServer->disconnect(pServer->getConnId());
+                    std::vector<uint16_t> peers = pServer->getPeerDevices();
+                    for (auto id : peers) {
+                        pServer->disconnect(id);
+                    }
                 }
             }
         }
     }
 };
 
-class SessionCharCB : public BLECharacteristicCallbacks {
-    void onWrite(BLECharacteristic* pChar) override {
+class SessionCharCB : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* pChar) override {
         if (!BLEProvisioning::authenticated_) {
             Serial.println("[BLE] Session rejected - not authenticated");
             return;
@@ -118,44 +122,44 @@ void BLEProvisioning::init(EventCallback onConnect, EventCallback onDisconnect,
         // But if we are called here, we assume we want to be in advertising mode.
         
         regeneratePasskey(); // Ensure we have a fresh key
-        BLEDevice::startAdvertising();
+        NimBLEDevice::getAdvertising()->start();
         return;
     }
 
     regeneratePasskey();
 
-    BLEDevice::init(DEVICE_NAME);
-    pServer = BLEDevice::createServer();
+    NimBLEDevice::init(DEVICE_NAME);
+    pServer = NimBLEDevice::createServer();
     pServer->setCallbacks(new BLEServerCB());
 
-    BLEService* pService = pServer->createService(SERVICE_UUID);
+    NimBLEService* pService = pServer->createService(SERVICE_UUID);
 
-    BLECharacteristic* pAuth = pService->createCharacteristic(
-        CHAR_AUTH_UUID, BLECharacteristic::PROPERTY_WRITE);
+    NimBLECharacteristic* pAuth = pService->createCharacteristic(
+        CHAR_AUTH_UUID, NIMBLE_PROPERTY::WRITE);
     pAuth->setCallbacks(new AuthCharCB());
 
-    BLECharacteristic* pSess = pService->createCharacteristic(
-        CHAR_SESSION_UUID, BLECharacteristic::PROPERTY_WRITE);
+    NimBLECharacteristic* pSess = pService->createCharacteristic(
+        CHAR_SESSION_UUID, NIMBLE_PROPERTY::WRITE);
     pSess->setCallbacks(new SessionCharCB());
 
-    BLECharacteristic* pStatus = pService->createCharacteristic(
-        CHAR_STATUS_UUID, BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY);
-    pStatus->addDescriptor(new BLE2902());
+    NimBLECharacteristic* pStatus = pService->createCharacteristic(
+        CHAR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+    // NimBLE automatically adds the 2902 descriptor if notify is enabled
     pStatusChar = pStatus;
 
     pService->start();
 
-    BLEAdvertising* pAdv = BLEDevice::getAdvertising();
+    NimBLEAdvertising* pAdv = NimBLEDevice::getAdvertising();
     pAdv->addServiceUUID(SERVICE_UUID);
     pAdv->setScanResponse(true);
-    BLEDevice::startAdvertising();
+    pAdv->start();
 
     Serial.println("[BLE] Initialized and advertising");
 }
 
 void BLEProvisioning::deinit() {
     Serial.println("[BLE] Deinitializing");
-    BLEDevice::deinit(true);
+    NimBLEDevice::deinit(true);
     pServer = nullptr;
 }
 
@@ -168,7 +172,12 @@ void BLEProvisioning::checkTimeout() {
     if (connected_ && !authenticated_ && authStartTime_ > 0) {
         if (millis() - authStartTime_ > AUTH_TIMEOUT_MS) {
             Serial.println("[BLE] Auth timeout");
-            if (pServer) pServer->disconnect(pServer->getConnId());
+            if (pServer) {
+                std::vector<uint16_t> peers = pServer->getPeerDevices();
+                for (auto id : peers) {
+                    pServer->disconnect(id);
+                }
+            }
         }
     }
 }

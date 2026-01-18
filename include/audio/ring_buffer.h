@@ -3,13 +3,26 @@
 
 #include <Arduino.h>
 #include <atomic>
+#include <new>
 
 template<size_t CAPACITY>
 class RingBuffer {
 public:
-    RingBuffer() : head_(0), tail_(0) {}
+    RingBuffer() : head_(0), tail_(0) {
+        buffer_ = new (std::nothrow) uint8_t[CAPACITY];
+        if (!buffer_) {
+            Serial.println("[ERROR] RingBuffer allocation failed!");
+        }
+    }
+
+    ~RingBuffer() {
+        if (buffer_) {
+            delete[] buffer_;
+        }
+    }
 
     bool write(const uint8_t* data, size_t len) {
+        if (!buffer_) return false;
         size_t currentHead = head_.load(std::memory_order_relaxed);
         size_t currentTail = tail_.load(std::memory_order_acquire);
 
@@ -27,6 +40,7 @@ public:
     }
 
     size_t read(uint8_t* data, size_t maxLen) {
+        if (!buffer_) return 0;
         size_t currentHead = head_.load(std::memory_order_acquire);
         size_t currentTail = tail_.load(std::memory_order_relaxed);
 
@@ -57,7 +71,7 @@ public:
     }
 
 private:
-    uint8_t buffer_[CAPACITY];
+    uint8_t* buffer_;
     std::atomic<size_t> head_;
     std::atomic<size_t> tail_;
 };

@@ -16,7 +16,7 @@ char Application::cameraIp_[16] = "";
 uint32_t Application::blePasskey_ = 0;
 bool Application::sessionActive_ = false;
 
-static RingBuffer<AUDIO_RING_BUFFER_SIZE> audioBuffer;
+static RingBuffer<AUDIO_RING_BUFFER_SIZE>* audioBuffer = nullptr;
 
 static bool wsSendCallback(const uint8_t* data, size_t len) {
     return WebSocketClient::sendBinary(data, len);
@@ -95,8 +95,16 @@ void Application::init() {
     WiFiManager::init(onWifiConnected, onWifiDisconnected);
     WebSocketClient::init(onWsConnected, onWsDisconnected, onWsText);
 
-    Microphone::init(&audioBuffer);
-    AudioStreamer::init(&audioBuffer, wsSendCallback);
+    // Allocate Audio Buffer (Heap)
+    audioBuffer = new RingBuffer<AUDIO_RING_BUFFER_SIZE>();
+    if (!audioBuffer) {
+        Serial.println("[CRITICAL] Audio Buffer Allocation Failed!");
+        Display::showMessage("RAM ERROR");
+        while(1) delay(100);
+    }
+
+    Microphone::init(audioBuffer);
+    AudioStreamer::init(audioBuffer, wsSendCallback);
 
     delay(1000);
     transitionTo(AppState::BLE_ADVERTISING);
@@ -219,8 +227,11 @@ void Application::handleEvent(const AppEvent& event) {
             break;
 
         case EventType::BLE_CLIENT_DISCONNECTED:
-            if (currentState_ >= AppState::BLE_CONNECTED) {
+            // Only go back to advertising if we are NOT yet on WiFi
+            if (currentState_ == AppState::BLE_CONNECTED || currentState_ == AppState::BLE_AUTHENTICATED) {
                 transitionTo(AppState::BLE_ADVERTISING);
+            } else {
+                Serial.println("[APP] BLE disconnected (Ignored - WiFi Active)");
             }
             break;
 

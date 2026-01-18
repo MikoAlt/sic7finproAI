@@ -2,10 +2,7 @@
 #define BLE_PROVISIONING_H
 
 #include <Arduino.h>
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
-#include <BLE2902.h>
+#include <NimBLEDevice.h>
 #include "config/pins.h"
 
 class BLEProvisioning {
